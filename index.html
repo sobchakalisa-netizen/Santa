@@ -101,8 +101,39 @@ const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 let db=JSON.parse(localStorage.ss_db||'{"users":{}}');
 let me=localStorage.ss_me||null;
 let view=me&&db.users[me]?'me':'home';
-const save=()=>localStorage.ss_db=JSON.stringify(db);
 const U=db.users;
+const API='https://textdb.dev/api/data/ss_santa_k7f3q92xv_a8d4_v1';
+let dirty=false,pt=null;
+async function push(){
+  try{await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({users:U})})}catch(e){}
+  dirty=false;
+}
+const save=()=>{localStorage.ss_db=JSON.stringify(db);dirty=true;clearTimeout(pt);pt=setTimeout(push,300)};
+async function pull(){
+  if(dirty)return false;
+  try{
+    const r=await fetch(API+'?t='+Date.now(),{cache:'no-store'});
+    if(r.status==404){if(Object.keys(U).length)push();return false}
+    if(!r.ok)return false;
+    const t=(await r.text()).trim();
+    if(!t){if(Object.keys(U).length)push();return false}
+    const d=JSON.parse(t);
+    if(!d||!d.users||dirty)return false;
+    if(JSON.stringify(d.users)===JSON.stringify(U))return false;
+    Object.keys(U).forEach(k=>delete U[k]);Object.assign(U,d.users);
+    localStorage.ss_db=JSON.stringify(db);
+    return true;
+  }catch(e){return false}
+}
+async function hp(p){
+  try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ss:'+p));
+    return 'h:'+[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){return p}
+}
+setInterval(async()=>{
+  if(document.hidden||document.querySelector('.ov'))return;
+  const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
+  if(await pull())render();
+},15000);
 const ready=n=>U[n].wishes.length>0;
 const eligible=()=>Object.keys(U).filter(ready);
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2600)}
@@ -190,11 +221,15 @@ function login(){
   <label>Пароль</label><input id="lp" type="password" class="field">
   <button class="btn" style="width:100%;justify-content:center" onclick="doLogin()">Войти</button></div></div>`;
 }
-function doLogin(){
+async function doLogin(){
   const n=$('#ln').value.trim(),p=$('#lp').value;
   if(!n||p.length<3)return toast('Введите имя и пароль от 3 символов');
-  if(U[n]){if(U[n].pass!==p)return toast('Неверный пароль')}
-  else{U[n]={pass:p,wishes:[],to:null,pick:null,st:0};save();toast('Вы зарегистрированы')}
+  await pull();
+  const h=await hp(p);
+  if(U[n]){
+    if(U[n].pass!==h&&U[n].pass!==p)return toast('Неверный пароль');
+    if(U[n].pass!==h){U[n].pass=h;save()}
+  }else{U[n]={pass:h,wishes:[],to:null,pick:null,st:0};save();clearTimeout(pt);await push();toast('Вы зарегистрированы')}
   me=n;localStorage.ss_me=n;go('me');
 }
 function cab(){
@@ -341,6 +376,7 @@ for(let i=0;i<70;i++)fl.push({x:Math.random()*innerWidth,y:Math.random()*innerHe
 (function a(){cx.clearRect(0,0,cv.width,cv.height);cx.fillStyle='rgba(255,240,210,.55)';
  fl.forEach(f=>{f.y+=f.v;f.d+=.02;f.x+=Math.sin(f.d)*.5;if(f.y>cv.height){f.y=-5;f.x=Math.random()*cv.width}cx.beginPath();cx.arc(f.x,f.y,f.r,0,7);cx.fill()});requestAnimationFrame(a)})();
 render();
+pull().then(ch=>{if(ch){if(me&&!U[me]){me=null;localStorage.removeItem('ss_me');view='home'}render()}});
 </script>
 </body>
 </html>
